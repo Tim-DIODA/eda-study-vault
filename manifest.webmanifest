@@ -1,0 +1,19 @@
+{
+  "name": "逻辑工坊 · EDA 课程复习站",
+  "short_name": "逻辑工坊",
+  "description": "电子设计自动化课程复习站，内容在浏览器内解密。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef2f1",
+  "theme_color": "#0c2130",
+  "icons": [
+    {
+      "src": "./assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
