@@ -57,6 +57,7 @@
     sideNote: document.getElementById('side-progress-note'),
     navCodeCount: document.getElementById('nav-code-count'),
     navResourceCount: document.getElementById('nav-resource-count'),
+    navReviewCount: document.getElementById('nav-review-count'),
     toast: document.getElementById('toast'),
   };
 
@@ -231,6 +232,7 @@
     els.appShell.hidden = false;
     setLockError('');
     document.title = '学习总览 · 逻辑工坊';
+    updateSidebarProgress();
   }
 
   function lockApp(reason) {
@@ -533,6 +535,7 @@
     els.sideNote.textContent = done === total ? '全部学完，给自己一点掌声。' : '只保存在当前浏览器';
     els.navCodeCount.textContent = String(state.vault.meta.stats.codeFiles ?? state.vault.code.length);
     els.navResourceCount.textContent = String(state.vault.meta.stats.resources ?? state.vault.resources.length);
+    els.navReviewCount.textContent = String(state.vault.meta.stats.reviewSections ?? (state.vault.review ? state.vault.review.sections.length : 0));
   }
 
   function setActiveNav(name) {
@@ -558,11 +561,14 @@
     if (String(hash).startsWith('#/topics') || String(hash).startsWith('#/project')) {
       return `专题突破 · ${state.vault.project.title}`;
     }
+    if (String(hash).startsWith('#/review')) {
+      return `复习专栏 · ${state.vault.review ? state.vault.review.title : '期末总复习'}`;
+    }
     return '';
   }
   function lastTarget() {
     const last = state.last;
-    if (last && typeof last.hash === 'string' && /^#\/(chapter\/\d+|topics|project)(\?|$)/.test(last.hash)) {
+    if (last && typeof last.hash === 'string' && /^#\/(chapter\/\d+|topics|project|review)(\?|$)/.test(last.hash)) {
       const label = labelForHash(last.hash);
       if (label) return { hash: last.hash, label, at: last.at };
     }
@@ -689,6 +695,7 @@
           <div class="side-card side-card--plain">
             <h4>快捷入口</h4>
             <div class="quick-links">
+              <a href="#/review">复习专栏 <span>${state.vault.meta.stats.reviewSections ?? state.vault.review.sections.length} 节 · ${state.vault.meta.stats.reviewQuestions ?? 0} 题</span></a>
               <a href="#/chapters">课程章节 <span>${chapters.length} 章</span></a>
               <a href="#/code">代码模板 <span>${state.vault.code.length} 个文件</span></a>
               <a href="#/resources">资料匣 <span>${state.vault.resources.length} 份资料</span></a>
@@ -1123,6 +1130,107 @@
   }
 
   // ────────────────────────────── Source code page ──────────────────────────────
+  // ────────────────────────────── Exam review column ──────────────────────────────
+  function reviewTermsHtml(terms) {
+    if (!terms || !terms.length) return '';
+    return `<div class="review-terms">
+      <div class="review-terms__label">TERMS / 本节术语 · 首次出现（英文全称 + 中文释义）</div>
+      <div class="review-terms__grid">${terms.map((t) => `<div class="review-term">
+        <div class="review-term__top"><strong>${esc(t.term)}</strong><span class="review-term__zh">${esc(t.zh)}</span></div>
+        <div class="review-term__en">${esc(t.en)}</div>
+        ${t.note ? `<p>${inlineMd(t.note)}</p>` : ''}
+      </div>`).join('')}</div>
+    </div>`;
+  }
+
+  function reviewQuizHtml(quiz, prefix) {
+    return (quiz || []).map((item, index) => {
+      const opts = item.options.map((opt, oi) => `<button type="button" class="quiz-option" data-quiz-option data-correct="${oi === item.answer ? 'true' : 'false'}"><span class="quiz-letter">${String.fromCharCode(65 + oi)}</span><span>${inlineMd(opt)}</span></button>`).join('');
+      return `<details class="quiz-item"><summary><span class="quiz-no">${esc(prefix)}${index + 1}</span><span class="quiz-question">${inlineMd(item.q)}</span><span class="quiz-hint">点击作答</span></summary><div class="quiz-body"><div class="quiz-options">${opts}</div><div class="quiz-explain"><strong>参考答案 ${String.fromCharCode(65 + item.answer)}：</strong>${inlineMd(item.explain || '')}<span class="quiz-result" aria-live="polite"></span></div></div></details>`;
+    }).join('');
+  }
+
+  function renderReview(query) {
+    const r = state.vault.review;
+    if (!r) return notFoundView('复习专栏尚未生成');
+    recordVisit('#/review');
+    const origin = new Map((r.originSlides || []).map((x) => [x.n, x.text]));
+    const totalQuestions = r.sections.reduce((n, s) => n + s.quiz.length, 0) + r.finalQuiz.length;
+    const totalTerms = r.sections.reduce((n, s) => n + s.terms.length, 0);
+    const jump = r.sections.map((s) => `<a href="#/review?sec=${esc(s.id)}"><b>${pad2(s.num)}</b>${esc(s.title)}</a>`).join('');
+    const howto = r.howto.map((x) => `<li>${inlineMd(x)}</li>`).join('');
+    const sectionsHtml = r.sections.map((s) => {
+      const cards = s.cards.map((c, i) => `<details class="review-card" ${i === 0 ? 'open' : ''}><summary><span class="review-card__arrow">${iconChevron()}</span><span class="review-card__title">${inlineMd(c.title)}</span><span class="review-card__tag">${esc(c.tag || '')}</span></summary><div class="review-card__body md">${mdToHtml(c.md)}</div></details>`).join('');
+      const source = s.slides.map((n) => `<div class="review-source__slide"><span>PPT 第 ${n} 页</span><pre>${esc(origin.get(n) || '')}</pre></div>`).join('');
+      return `<section class="review-section" id="${esc(s.id)}">
+        <header class="review-section__head">
+          <span class="review-section__index">${pad2(s.num)}</span>
+          <div>
+            <p class="review-section__kicker">${esc(s.kicker)} · PPT 第 ${s.slides.join('、')} 页</p>
+            <h2>${inlineMd(s.title)}</h2>
+            <p>${inlineMd(s.lead)}</p>
+          </div>
+        </header>
+        ${reviewTermsHtml(s.terms)}
+        <div class="review-cards">${cards}</div>
+        <div class="review-notes-grid">
+          <div class="review-note review-note--pitfalls"><h3>易错点 · 别再踩</h3><ul>${s.pitfalls.map((x) => `<li>${inlineMd(x)}</li>`).join('')}</ul></div>
+          <div class="review-note review-note--scenarios"><h3>应用场景 · 怎么用</h3><ul>${s.scenarios.map((x) => `<li>${inlineMd(x)}</li>`).join('')}</ul></div>
+        </div>
+        <div class="review-quiz">
+          <div class="review-quiz__head"><h3>自测 ${pad2(s.num)}</h3><span>${s.quiz.length} 题 · 点选项判对错，点题干预解析</span></div>
+          ${reviewQuizHtml(s.quiz, `${s.num}-`)}
+        </div>
+        <details class="review-source"><summary>原提纲原文 · 第 ${s.slides.join('、')} 页（逐字保留，未改写）</summary>${source}</details>
+      </section>`;
+    }).join('');
+    const finalHtml = `<section class="review-section review-section--final" id="review-final">
+      <header class="review-section__head">
+        <span class="review-section__index">终</span>
+        <div><p class="review-section__kicker">FINAL SELF-TEST · 全部 23 页</p><h2>综合自测：考前 10 分钟</h2><p>${r.finalQuiz.length} 道混合题，覆盖 15 个知识节点。点选项判对错，点题干预解析。</p></div>
+      </header>
+      <div class="review-quiz review-final-quiz">${reviewQuizHtml(r.finalQuiz, '综')}</div>
+    </section>`;
+    return {
+      html: `<div class="page review-page">
+        <header class="review-hero">
+          <div class="review-hero__copy">
+            <p class="eyebrow eyebrow--light">${esc(r.eyebrow)}</p>
+            <h1>${esc(r.title)}</h1>
+            <p class="review-hero__sub">${inlineMd(r.subtitle)}</p>
+            <p class="review-hero__lead">${inlineMd(r.lead)}</p>
+            <p class="review-hero__origin">${inlineMd(r.origin)}</p>
+            <div class="review-tools">
+              <button type="button" class="btn btn--lime btn--small" data-action="review-toggle" data-mode="open">展开全部卡片</button>
+              <button type="button" class="btn btn--ghost btn--small" data-action="review-toggle" data-mode="close">收起全部卡片</button>
+            </div>
+          </div>
+          <div class="review-hero__stats">
+            <div class="review-stat"><strong>${r.sections.length}</strong><span>知识节点</span></div>
+            <div class="review-stat"><strong>${totalTerms}</strong><span>术语 / 缩写</span></div>
+            <div class="review-stat"><strong>${totalQuestions}</strong><span>道自测题</span></div>
+            <div class="review-stat"><strong>23</strong><span>页提纲</span></div>
+          </div>
+        </header>
+        <ol class="review-howto">${howto}</ol>
+        <nav class="review-jump" aria-label="复习节点目录">${jump}</nav>
+        ${sectionsHtml}
+        ${finalHtml}
+        <div class="review-outro"><strong>最后提醒：</strong>${inlineMd(r.footerNote)}</div>
+      </div>`,
+      activeNav: 'review',
+      crumb: `复习专栏 · ${r.title}`,
+      title: `复习专栏 · ${r.title}`,
+      after: () => {
+        if (query && query.sec) {
+          const target = document.getElementById(String(query.sec).replace(/[^a-zA-Z0-9_-]/g, ''));
+          if (target) setTimeout(() => target.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120);
+        }
+      },
+    };
+  }
+
+  // ────────────────────────────── Source code page ──────────────────────────────
   const CODE_GROUP_ORDER = ['基础', '组合', '时序', '规范'];
 
   function renderCode(fileName) {
@@ -1322,6 +1430,7 @@
       else if (parts[0] === 'chapters') view = renderChaptersView(parts[1]);
       else if (parts[0] === 'chapter') view = renderChapter(Number(parts[1]), query);
       else if (parts[0] === 'topics' || parts[0] === 'project') view = renderProject();
+      else if (parts[0] === 'review') view = renderReview(query);
       else if (parts[0] === 'code') view = renderCode(parts.length > 1 ? parts.slice(1).join('/') : null);
       else if (parts[0] === 'resources') { state.resourceFilter = 'all'; view = renderResources(); }
       else view = notFoundView('找不到这个页面');
@@ -1460,6 +1569,7 @@
     { id: 'section', label: '笔记' },
     { id: 'slide', label: '课件' },
     { id: 'project', label: '专题' },
+    { id: 'review', label: '复习' },
     { id: 'code', label: '代码' },
     { id: 'resource', label: '资料' },
   ];
@@ -1526,6 +1636,33 @@
       type: 'project', title: `最后 24 小时 ${i + 1}`, context: '专题 · 考前清单',
       text: s, route: '#/topics', weight: 4,
     }));
+
+    if (v.review) {
+      const rv = v.review;
+      for (const s of rv.sections) {
+        const text = [
+          s.kicker, s.lead,
+          s.terms.map((t) => `${t.term} ${t.en} ${t.zh} ${t.note || ''}`).join(' '),
+          s.cards.map((c) => `${c.title} ${plainMd(c.md)}`).join(' '),
+          s.pitfalls.join(' '), s.scenarios.join(' '),
+          s.quiz.map((q) => `${q.q} ${q.options.join(' ')} ${q.explain}`).join(' '),
+        ].join(' ');
+        addIndex(items, {
+          type: 'review', title: `复习 ${pad2(s.num)} · ${s.title}`,
+          context: `${s.kicker} · PPT 第 ${s.slides.join('、')} 页`,
+          text, route: `#/review?sec=${s.id}`, weight: 9,
+        });
+        s.cards.forEach((c) => addIndex(items, {
+          type: 'review', title: c.title, context: `复习专栏 · ${s.title}`,
+          text: plainMd(c.md), route: `#/review?sec=${s.id}`, weight: 6.5,
+        }));
+      }
+      addIndex(items, {
+        type: 'review', title: `${rv.title} · 综合自测`, context: '期末总复习 · 混合自测',
+        text: rv.finalQuiz.map((q) => `${q.q} ${q.options.join(' ')} ${q.explain}`).join(' '),
+        route: '#/review?sec=review-final', weight: 7,
+      });
+    }
 
     for (const file of v.code) {
       addIndex(items, {
@@ -1760,6 +1897,24 @@
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
+      const quizOption = event.target.closest('[data-quiz-option]');
+      if (quizOption) {
+        const item = quizOption.closest('.quiz-item');
+        if (item) {
+          const correct = quizOption.dataset.correct === 'true';
+          item.classList.add('is-answered');
+          item.querySelectorAll('.quiz-option').forEach((btn) => {
+            btn.classList.toggle('is-correct', btn.dataset.correct === 'true');
+            btn.classList.toggle('is-wrong', btn === quizOption && !correct);
+          });
+          const result = item.querySelector('.quiz-result');
+          if (result) {
+            result.textContent = correct ? '✓ 答对了' : '✗ 再想想，看解析';
+            result.dataset.state = correct ? 'good' : 'bad';
+          }
+        }
+        return;
+      }
       const actionEl = event.target.closest('[data-action]');
       if (actionEl) {
         const action = actionEl.dataset.action;
@@ -1773,6 +1928,9 @@
         } else if (action === 'slides-toggle') {
           const open = actionEl.dataset.mode === 'open';
           document.querySelectorAll('.slide-item').forEach((detail) => { detail.open = open; });
+        } else if (action === 'review-toggle') {
+          const open = actionEl.dataset.mode === 'open';
+          document.querySelectorAll('.review-card').forEach((detail) => { detail.open = open; });
         } else if (action === 'reload') {
           location.reload();
         }
