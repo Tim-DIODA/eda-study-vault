@@ -1068,3 +1068,73 @@ em { font-style: italic; }
   .slide-deck__head { align-items: flex-start; flex-direction: column; gap: 2px; }
   .chapter-card__foot { gap: 8px; }
 }
+
+/* ── Typeset math + structured slide tables ─────────────────── */
+.katex { font-size: 1.04em; }
+.katex-display {
+  max-width: 100%;
+  margin: 1.05em 0;
+  padding: 0.1em 0 0.2em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.katex-display > .katex { white-space: nowrap; }
+.term-card .katex, .essential-card .katex, .chapter-hero__overview .katex,
+.pitfall-card .katex, .project-link-card .katex, .slide-table .katex { font-size: 1em; }
+.slide-body { white-space: normal; }
+.slide-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.slide-rich > p { margin: 0 0 8px; color: #435b63; font-size: 12px; line-height: 1.8; }
+.slide-rich > p:last-child { margin-bottom: 0; }
+.slide-table-wrap {
+  max-width: 100%;
+  margin: 8px 0 11px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.slide-table {
+  width: 100%;
+  min-width: 440px;
+  border-collapse: collapse;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.slide-table caption {
+  padding: 8px 11px 3px;
+  caption-side: top;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+}
+.slide-table thead th {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+  background: var(--paper-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+.slide-table th, .slide-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e1ebe8;
+  vertical-align: top;
+  text-align: left;
+}
+.slide-table tbody th { color: var(--ink); font-weight: 700; white-space: nowrap; }
+.slide-table tbody tr:last-child td,
+.slide-table tbody tr:last-child th { border-bottom: 0; }
+.slide-table tbody td:first-child { font-family: var(--mono); font-size: 10.8px; }
+.slide-table code { font-size: 10.6px; }
+
+@media (max-width: 680px) {
+  .katex { font-size: 1em; }
+  .katex-display { margin-left: -4px; }
+  .slide-table-wrap { border-radius: 8px; }
+  .slide-table { min-width: 0; font-size: 10.5px; }
+  .slide-table th, .slide-table td { padding: 5px 6px; }
+}

@@ -261,6 +261,11 @@
   function inlineMd(text) {
     let s = esc(text);
     const codes = [];
+    // 反引号本身出现在代码片段里时，用双反引号包住（CommonMark 行内代码）。
+    s = s.replace(/``\s?([\s\S]*?)\s?``/g, (_, code) => {
+      codes.push(code.trim());
+      return `\u0000${codes.length - 1}\u0000`;
+    });
     s = s.replace(/`([^`]+)`/g, (_, code) => {
       codes.push(code);
       return `\u0000${codes.length - 1}\u0000`;
@@ -355,9 +360,12 @@
   }
 
   function plainMd(md) {
-    return String(md)
+    let text = String(md)
       .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/`([^`]*)`/g, '$1')
+      .replace(/``\s?([\s\S]*?)\s?``/g, '$1')
+      .replace(/`([^`]*)`/g, '$1');
+    text = stripMath(text);
+    return text
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/^\s*[-*]\s+/gm, ' ')
       .replace(/^\s*\d+\.\s+/gm, ' ')
@@ -365,6 +373,57 @@
       .replace(/\|/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  // 把简单 LaTeX 压成可检索的纯文字，避免搜索结果里出现原始 $...$ 与反斜杠命令。
+  function mathToPlain(text) {
+    return String(text)
+      .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+      .replace(/\\(?:text|mathrm|mathbf|mathtt|operatorname)\{([^{}]*)\}/g, '$1')
+      .replace(/\\times\b/g, '×')
+      .replace(/\\cdot\b/g, '·')
+      .replace(/\\mu\b/g, 'µ')
+      .replace(/\\le\b/g, '≤')
+      .replace(/\\ge\b/g, '≥')
+      .replace(/\\approx\b/g, '≈')
+      .replace(/\\rightarrow\b|\\to\b/g, '→')
+      .replace(/\\(?:quad|qquad)\b|\\[,;:! ]/g, ' ')
+      .replace(/\\(?:left|right)\b/g, '')
+      .replace(/\\[a-zA-Z]+/g, ' ')
+      .replace(/\\_/g, '_')
+      .replace(/\\%/g, '%')
+      .replace(/[{}$]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stripMath(text) {
+    return String(text)
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_, tex) => ` ${mathToPlain(tex)} `)
+      .replace(/(^|[^\\])\$([^$\n]+?)\$/g, (_, lead, tex) => `${lead}${mathToPlain(tex)}`)
+      .replace(/\\\[([\s\S]*?)\\\]/g, (_, tex) => ` ${mathToPlain(tex)} `)
+      .replace(/\\\(([\s\S]*?)\\\)/g, (_, tex) => ` ${mathToPlain(tex)} `);
+  }
+
+  function renderMath(container) {
+    if (!container || typeof window.renderMathInElement !== 'function') return;
+    try {
+      window.renderMathInElement(container, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '$', right: '$', display: false },
+        ],
+        ignoredClasses: ['no-math'],
+        throwOnError: false,
+        strict: 'ignore',
+        errorColor: '#b23a2a',
+        processEscapes: true,
+      });
+    } catch (err) {
+      console.error(err);
+    }
   }
 
   const VERILOG_KEYWORDS = new Set([
@@ -563,8 +622,8 @@
     const project = state.vault.project;
     const essentials = (meta.essentials || []).map((item) => `<a class="essential-card" href="${esc(item.href)}">
       <span class="essential-card__tag">${esc(item.tag || '')}</span>
-      <h3>${esc(item.title)}</h3>
-      <p>${esc(item.note)}</p>
+      <h3>${inlineMd(item.title)}</h3>
+      <p>${inlineMd(item.note)}</p>
       <small>${esc(item.hrefLabel || '打开章节')} ${iconArrow()}</small>
     </a>`).join('');
 
@@ -624,7 +683,7 @@
             ${boardHtml('mini-board')}
             <span class="chip chip--dark">${esc(project.status)}</span>
             <h3>${esc(project.title)}</h3>
-            <p>${esc(project.summary)}</p>
+            <p>${inlineMd(project.summary)}</p>
             <a class="text-link" href="#/topics">打开专题突破 ${iconArrow()}</a>
           </div>
           <div class="side-card side-card--plain">
@@ -701,6 +760,74 @@
   }
 
   // ────────────────────────────── Chapter detail ──────────────────────────────
+  function slideTableHtml(rows, headers, caption) {
+    const head = headers && headers.length
+      ? `<thead><tr>${headers.map((cell) => `<th scope="col">${inlineMd(cell)}</th>`).join('')}</tr></thead>`
+      : '';
+    const body = rows.map((row) => `<tr>${row.map((cell, index) => {
+      const tag = !headers && index === 0 ? 'th' : 'td';
+      const scope = tag === 'th' ? ' scope="row"' : '';
+      return `<${tag}${scope}>${inlineMd(cell || '')}</${tag}>`;
+    }).join('')}</tr>`).join('');
+    return `<div class="slide-table-wrap"><table class="slide-table">${caption ? `<caption>${esc(caption)}</caption>` : ''}${head}<tbody>${body}</tbody></table></div>`;
+  }
+
+  function renderRichSlide(table) {
+    const before = (table.before || []).map((line) => `<p>${inlineMd(line)}</p>`).join('');
+    const after = (table.after || []).map((line) => `<p>${inlineMd(line)}</p>`).join('');
+    return `<div class="slide-rich">${before}${slideTableHtml(table.rows, table.headers || [], table.caption)}${after}</div>`;
+  }
+
+  // 没有人工表格数据的页：如果文字里仍有连续的“a | b | c”行，也还原成表格。
+  function formatSlideText(raw) {
+    const lines = String(raw).split('\n');
+    const out = [];
+    let prose = [];
+    function flushProse() {
+      if (!prose.length) return;
+      out.push(`<div class="slide-pre">${esc(prose.join('\n'))}</div>`);
+      prose = [];
+    }
+    let i = 0;
+    while (i < lines.length) {
+      if (lines[i].includes(' | ')) {
+        const rows = [];
+        let cols = 0;
+        let j = i;
+        while (j < lines.length && lines[j].includes(' | ')) {
+          const cells = lines[j].split('|').map((cell) => cell.trim());
+          if (!cols) cols = cells.length;
+          if (cells.length !== cols || cells.length < 2) break;
+          rows.push(cells);
+          j += 1;
+        }
+        if (rows.length >= 3) {
+          flushProse();
+          out.push(slideTableHtml(rows.slice(1), rows[0], ''));
+          i = j;
+          continue;
+        }
+      }
+      prose.push(lines[i]);
+      i += 1;
+    }
+    flushProse();
+    return out.join('');
+  }
+
+  function slideSummaryLabel(s) {
+    if (s.label) return s.label;
+    if (!s.hasText) return `图像页 · 第 ${s.n} 页`;
+    const lines = s.text.split('\n').map((line) => line.trim()).filter(Boolean);
+    const skip = (line) => /^\d{1,2}\s*\/\s*/.test(line)
+      || /^\d+\s*\/\s*\d+$/.test(line)
+      || /^数字系统设计与 Verilog HDL/.test(line)
+      || /^·?\s*续$/.test(line)
+      || /^\d{1,2}$/.test(line);
+    const candidate = lines.find((line) => !skip(line) && line.length >= 4);
+    return (candidate || lines[0] || `课件第 ${s.n} 页`).slice(0, 110);
+  }
+
   function renderProseSlides(slides) {
     if (!slides.length) return '<p class="chapter-empty">这一章的课件里没有可提取的文字。</p>';
     const decks = [];
@@ -712,14 +839,15 @@
     return decks.map((deck) => `<section class="slide-deck">
       <div class="slide-deck__head"><span>${esc(deck.label)}</span><small>${deck.slides.length} 页</small></div>
       <div class="slide-list">${deck.slides.map((s) => {
-        const firstLine = s.text.split('\n').find((l) => l.trim()) || `课件第 ${s.n} 页`;
+        const firstLine = slideSummaryLabel(s);
+        const body = s.table ? renderRichSlide(s.table) : formatSlideText(s.text);
         return `<details class="slide-item" id="slide-${esc(s.uid)}">
           <summary>
             <span class="slide-chevron">${iconChevron()}</span>
             <span class="slide-index">${pad3(s.n)}</span>
             <span class="slide-title">${esc(firstLine)}</span>
           </summary>
-          <div class="slide-body">${esc(s.text)}</div>
+          <div class="slide-body no-math">${body}</div>
         </details>`;
       }).join('')}</div>
     </section>`).join('');
@@ -739,7 +867,7 @@
       <div class="note-section__head"><span class="note-section__no">${pad2(i + 1)}</span><h2>${esc(section.title)}</h2></div>
       <div class="md">${mdToHtml(section.md)}</div>
     </section>`).join('');
-    const termsHtml = ch.terms.map((t) => `<div class="term-card"><strong>${esc(t.term)}</strong><p>${esc(t.def)}</p></div>`).join('');
+    const termsHtml = ch.terms.map((t) => `<div class="term-card"><strong>${inlineMd(t.term)}</strong><p>${inlineMd(t.def)}</p></div>`).join('');
     const tocHtml = ch.sections.map((section, i) => `<button type="button" class="toc-link" data-scroll="sec-${i + 1}"><span>${pad2(i + 1)}</span>${esc(section.title)}</button>`).join('')
       + `<button type="button" class="toc-link" data-scroll="slides"><span>▤</span>课件原文</button>`;
 
@@ -754,7 +882,7 @@
             <span>第 ${ch.num} 章</span><span class="dot"></span><span>约 ${ch.minutes} 分钟</span><span class="dot"></span><span>${ch.slides.length} 页课件</span><span class="dot"></span><span class="priority-stars" title="复习优先级">${stars}</span>
           </div>
           <h1>${esc(ch.title)}</h1>
-          <p class="chapter-hero__overview">${esc(ch.overview)}</p>
+          <p class="chapter-hero__overview">${inlineMd(ch.overview)}</p>
         </div>
         <div class="chapter-hero__actions">
           <button type="button" class="btn btn--dark btn--small complete-btn ${done ? 'is-done' : ''}" data-action="toggle-complete" data-chapter="${ch.id}">${iconCheck()}<span class="btn-label">${done ? '已学完 · 点击撤销' : '标记为已学完'}</span></button>
@@ -779,14 +907,14 @@
           <section class="pitfalls-block" style="margin-top:16px;">
             <div class="pitfall-card">
               <h2><span>!</span>顺手记住，这些地方最容易混</h2>
-              <ul>${ch.pitfalls.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+              <ul>${ch.pitfalls.map((p) => `<li>${inlineMd(p)}</li>`).join('')}</ul>
             </div>
           </section>
 
           <section class="project-link-block">
             <div class="project-link-card">
               <span class="project-link-icon">考</span>
-              <div class="project-link-card__text"><small>EXAM LINK / 这一章怎么考</small><p>${esc(ch.projectLink)}</p></div>
+              <div class="project-link-card__text"><small>EXAM LINK / 这一章怎么考</small><p>${inlineMd(ch.projectLink)}</p></div>
               <a class="text-link" href="#/topics">看专题 ${iconArrow()}</a>
             </div>
           </section>
@@ -876,18 +1004,18 @@
 
     const featuresHtml = p.features.map((f) => `<article class="feature-card">
       <div class="feature-card__top"><span class="feature-code">${esc(f.code)}</span><span class="feature-evidence">${esc(f.evidence)}</span></div>
-      <h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p>
+      <h3>${inlineMd(f.name)}</h3><p>${inlineMd(f.desc)}</p>
     </article>`).join('');
 
     const timelineHtml = p.timeline.map((s) => `<article class="timeline-card">
       <div class="timeline-card__stage"><strong>${esc(s.stage)}</strong><span>STEP ${esc(s.stage)}<br>${esc(s.sub)}</span></div>
-      <h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>
-      <ul>${s.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}</ul>
+      <h3>${inlineMd(s.title)}</h3><p>${inlineMd(s.text)}</p>
+      <ul>${s.points.map((pt) => `<li>${inlineMd(pt)}</li>`).join('')}</ul>
     </article>`).join('');
 
     const featuresSnippet = p.snippets.map((s, index) => `<details class="snippet-card" ${index === 0 ? 'open' : ''}>
-      <summary><span class="snippet-arrow">${iconChevron()}</span><span class="snippet-card__title">${esc(s.title)}</span><span class="snippet-card__file">${esc(s.file)}</span></summary>
-      <div class="snippet-body"><p>${esc(s.note)}</p><pre class="code-block"><code>${highlightVerilogLines(s.code).join('\n')}</code></pre></div>
+      <summary><span class="snippet-arrow">${iconChevron()}</span><span class="snippet-card__title">${inlineMd(s.title)}</span><span class="snippet-card__file">${esc(s.file)}</span></summary>
+      <div class="snippet-body"><p>${inlineMd(s.note)}</p><pre class="code-block"><code>${highlightVerilogLines(s.code).join('\n')}</code></pre></div>
     </details>`).join('');
 
     return {
@@ -897,9 +1025,9 @@
             <div class="project-hero__status"><i></i>${esc(p.status)}</div>
             <p class="eyebrow eyebrow--light">EXAM LAB <span>/</span> ${esc(p.eyebrow.split('·')[1] || '04 TOPICS').trim()}</p>
             <h1>${esc(p.title)}</h1>
-            <p class="project-hero__sub">${esc(p.subtitle)}</p>
-            <p class="project-hero__summary">${esc(p.summary)}</p>
-            <p class="project-hero__origin">${esc(p.origin)}</p>
+            <p class="project-hero__sub">${inlineMd(p.subtitle)}</p>
+            <p class="project-hero__summary">${inlineMd(p.summary)}</p>
+            <p class="project-hero__origin">${inlineMd(p.origin)}</p>
             <div class="hero-actions">
               ${cheatsheet ? `<button type="button" class="btn btn--lime" data-download="${esc(cheatsheet.id)}"><span>下载速记清单</span>${iconArrow()}</button>` : ''}
               <a class="btn btn--ghost" href="#/code">进入代码模板 ${iconArrow()}</a>
@@ -921,16 +1049,16 @@
             <div class="section-head">
               <div><span class="section-label">FOUR CROSSROADS</span><h2>四个最容易混的岔路口</h2></div>
             </div>
-            <div class="highlight-grid">${p.highlights.map((h) => `<article class="highlight-card"><span class="highlight-card__num">${esc(h.num)}</span><h3>${esc(h.title)}</h3><p>${esc(h.text)}</p></article>`).join('')}</div>
+            <div class="highlight-grid">${p.highlights.map((h) => `<article class="highlight-card"><span class="highlight-card__num">${esc(h.num)}</span><h3>${inlineMd(h.title)}</h3><p>${inlineMd(h.text)}</p></article>`).join('')}</div>
           </div>
           <aside class="project-side">
             <div class="project-side-card">
               <h3>这一页覆盖</h3>
-              <ul>${p.documentation.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
+              <ul>${p.documentation.map((d) => `<li>${inlineMd(d)}</li>`).join('')}</ul>
             </div>
             <div class="project-side-card">
               <h3>判定口诀</h3>
-              ${state.vault.project.quickFacts.map((fact) => `<p>${esc(fact)}</p>`).join('')}
+              ${state.vault.project.quickFacts.map((fact) => `<p>${inlineMd(fact)}</p>`).join('')}
             </div>
           </aside>
         </div>
@@ -949,7 +1077,7 @@
           <div class="section-head">
             <div><span class="section-label">UNDER THE HOOD</span><h2>把四个专题讲透</h2></div>
           </div>
-          <div class="mechanic-grid">${p.mechanics.map((m) => `<article class="mechanic-card"><span class="mechanic-card__num">${esc(m.num)}</span><h3>${esc(m.title)}</h3><div class="md">${mdToHtml(m.md)}</div></article>`).join('')}</div>
+          <div class="mechanic-grid">${p.mechanics.map((m) => `<article class="mechanic-card"><span class="mechanic-card__num">${esc(m.num)}</span><h3>${inlineMd(m.title)}</h3><div class="md">${mdToHtml(m.md)}</div></article>`).join('')}</div>
         </div>
 
         <div class="snippet-block">
@@ -967,14 +1095,14 @@
           <div class="table-wrap">
             <table class="test-table">
               <thead><tr><th>编号</th><th>自测句</th><th>答案 / 判定</th></tr></thead>
-              <tbody>${p.tests.map((t) => `<tr><td>${esc(t.item)}</td><td>${esc(t.scope)}</td><td>${esc(t.result)}</td></tr>`).join('')}</tbody>
+              <tbody>${p.tests.map((t) => `<tr><td>${esc(t.item)}</td><td>${inlineMd(t.scope)}</td><td>${inlineMd(t.result)}</td></tr>`).join('')}</tbody>
             </table>
           </div>
           <div>
-            <div class="boundary-card"><span class="boundary-tag">SCOPE / 边界</span><h3>自测不是押题</h3><p>${esc(p.boundaryNote)}</p></div>
+            <div class="boundary-card"><span class="boundary-tag">SCOPE / 边界</span><h3>自测不是押题</h3><p>${inlineMd(p.boundaryNote)}</p></div>
             <div class="project-side-card next-card">
               <h3>最后 24 小时清单</h3>
-              <ol class="next-steps">${p.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
+              <ol class="next-steps">${p.nextSteps.map((s) => `<li>${inlineMd(s)}</li>`).join('')}</ol>
             </div>
           </div>
         </div>
@@ -1202,6 +1330,7 @@
       view = errorView(err);
     }
     els.main.innerHTML = view.html;
+    renderMath(els.main);
     setChrome(view.activeNav, view.crumb, view.title);
     if (view.after) {
       try { view.after(); } catch (err) { console.error(err); }
