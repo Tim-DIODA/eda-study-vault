@@ -1150,6 +1150,11 @@
     }).join('');
   }
 
+  function reviewFigureHtml(fig) {
+    if (!fig || !fig.svg) return '';
+    return `<figure class="review-figure"><div class="review-figure__canvas">${fig.svg}</div><figcaption>${inlineMd(fig.caption || '')}</figcaption></figure>`;
+  }
+
   function renderReview(query) {
     const r = state.vault.review;
     if (!r) return notFoundView('复习专栏尚未生成');
@@ -1160,7 +1165,7 @@
     const jump = r.sections.map((s) => `<a href="#/review?sec=${esc(s.id)}"><b>${pad2(s.num)}</b>${esc(s.title)}</a>`).join('');
     const howto = r.howto.map((x) => `<li>${inlineMd(x)}</li>`).join('');
     const sectionsHtml = r.sections.map((s) => {
-      const cards = s.cards.map((c, i) => `<details class="review-card" ${i === 0 ? 'open' : ''}><summary><span class="review-card__arrow">${iconChevron()}</span><span class="review-card__title">${inlineMd(c.title)}</span><span class="review-card__tag">${esc(c.tag || '')}</span></summary><div class="review-card__body md">${mdToHtml(c.md)}</div></details>`).join('');
+      const cards = s.cards.map((c, i) => `<details class="review-card" ${i === 0 ? 'open' : ''}><summary><span class="review-card__arrow">${iconChevron()}</span><span class="review-card__title">${inlineMd(c.title)}</span><span class="review-card__tag">${esc(c.tag || '')}</span></summary><div class="review-card__body md">${mdToHtml(c.md)}${reviewFigureHtml(c.figure)}</div></details>`).join('');
       const source = s.slides.map((n) => `<div class="review-source__slide"><span>PPT 第 ${n} 页</span><pre>${esc(origin.get(n) || '')}</pre></div>`).join('');
       return `<section class="review-section" id="${esc(s.id)}">
         <header class="review-section__head">
